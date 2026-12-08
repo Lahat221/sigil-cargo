@@ -22,6 +22,7 @@ import {
   IconX,
   IconGlobe,
   IconFileText,
+  IconCheckCircle,
 } from "@/components/ui/Icons";
 
 function NavLink({
@@ -105,6 +106,13 @@ const NAV_ITEMS: NavItem[] = [
       { href: "/commandes/nouvelle", label: "Nouveau colis", icon: <IconPlus size={15} /> },
       { href: "/commandes/pipeline", label: "Suivi de colis", icon: <IconGrid size={15} /> },
     ],
+  },
+  {
+    slug: "suivi-saisie",
+    href: "/suivi-saisie",
+    label: "Suivi des enregistrements",
+    icon: <IconCheckCircle size={17} />,
+    groupe: "colis",
   },
   {
     slug: "projets",
