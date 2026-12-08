@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { IconEye, IconEyeOff } from "@/components/ui/Icons";
 import { BRAND } from "@/lib/brand";
 import { SUIVI_FRET_FRANCE } from "@/lib/commandes/statuts";
@@ -28,12 +29,18 @@ export function RepartitionDestinations({
   titre = "Répartition par destination",
   sousTitre,
   montantsMasquesParDefaut = true,
+  sansMontants = false,
+  lienDestination,
 }: {
   lignes: LigneRepartition[];
   total: LigneRepartition;
   titre?: string;
   sousTitre?: string;
   montantsMasquesParDefaut?: boolean;
+  /** Aucun montant ni bouton pour les afficher (page destinée à des personnes sans accès aux finances). */
+  sansMontants?: boolean;
+  /** Rend le nom de la destination cliquable (ex. voir les colis de cette ville). */
+  lienDestination?: (destination: string) => string;
 }) {
   const [montantsVisibles, setMontantsVisibles] = useState(!montantsMasquesParDefaut);
 
@@ -59,6 +66,7 @@ export function RepartitionDestinations({
           <h2 className="text-sm font-medium text-slate-700">{titre}</h2>
           {sousTitre && <p className="text-xs text-slate-500">{sousTitre}</p>}
         </div>
+        {!sansMontants && (
         <button
           type="button"
           onClick={() => setMontantsVisibles((v) => !v)}
@@ -67,6 +75,7 @@ export function RepartitionDestinations({
           {montantsVisibles ? <IconEyeOff size={13} /> : <IconEye size={13} />}
           {montantsVisibles ? "Masquer les montants" : "Afficher les montants"}
         </button>
+        )}
       </div>
 
       {principale && principale.poidsKg > 0 && (
@@ -100,7 +109,13 @@ export function RepartitionDestinations({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-base font-semibold text-slate-900">
-                  {l.destination}
+                  {lienDestination ? (
+                    <Link href={lienDestination(l.destination)} className="text-navy hover:underline">
+                      {l.destination}
+                    </Link>
+                  ) : (
+                    l.destination
+                  )}
                   {estPrincipale && (
                     <span className="ml-2 rounded-full bg-gold-1/30 px-2 py-0.5 align-middle text-[10px] font-semibold text-slate-800">
                       + gros volume
@@ -133,6 +148,7 @@ export function RepartitionDestinations({
                 {SUIVI_FRET_FRANCE && <Stat libelle="Vérifiés" valeur={`${l.verifies}/${l.colis}`} />}
               </dl>
 
+              {!sansMontants && (
               <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-sm">
                 <div>
                   <p className="text-[11px] uppercase tracking-wide text-slate-500">Montant</p>
@@ -143,6 +159,7 @@ export function RepartitionDestinations({
                   <p className="font-semibold tabular-nums text-slate-800">{m(monnaie.format(l.reste))}</p>
                 </div>
               </div>
+              )}
             </div>
           );
         })}
@@ -156,9 +173,11 @@ export function RepartitionDestinations({
             {total.colis} colis · {total.paquets} paquets · {total.clients} clients
             {total.poidsMoyenKg !== null && ` · ${nombre.format(total.poidsMoyenKg)} kg en moyenne`}
           </p>
-          <p className="mt-1 text-xs text-white/70">
-            Montant {m(monnaie.format(total.montant))} · Reste {m(monnaie.format(total.reste))}
-          </p>
+          {!sansMontants && (
+            <p className="mt-1 text-xs text-white/70">
+              Montant {m(monnaie.format(total.montant))} · Reste {m(monnaie.format(total.reste))}
+            </p>
+          )}
         </div>
       </div>
 
@@ -175,8 +194,8 @@ export function RepartitionDestinations({
               <th className="px-2 py-2 text-right font-medium">Poids moyen</th>
               <th className="px-2 py-2 text-right font-medium">Clients</th>
               {SUIVI_FRET_FRANCE && <th className="px-2 py-2 text-right font-medium">Vérifiés</th>}
-              <th className="px-2 py-2 text-right font-medium">Montant</th>
-              <th className="px-2 py-2 text-right font-medium">Reste à encaisser</th>
+              {!sansMontants && <th className="px-2 py-2 text-right font-medium">Montant</th>}
+              {!sansMontants && <th className="px-2 py-2 text-right font-medium">Reste à encaisser</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -185,7 +204,13 @@ export function RepartitionDestinations({
               return (
                 <tr key={l.destination} className={estPrincipale ? "bg-gold-1/10" : undefined}>
                   <td className="px-2 py-2 font-medium text-slate-900">
-                    {l.destination}
+                    {lienDestination ? (
+                      <Link href={lienDestination(l.destination)} className="text-navy hover:underline" title="Voir les colis de cette destination">
+                        {l.destination}
+                      </Link>
+                    ) : (
+                      l.destination
+                    )}
                     {estPrincipale && (
                       <span className="ml-2 rounded-full bg-gold-1/30 px-2 py-0.5 text-[10px] font-semibold text-slate-800">
                         + gros volume
@@ -227,8 +252,8 @@ export function RepartitionDestinations({
                       {l.verifies}/{l.colis}
                     </td>
                   )}
-                  <td className="px-2 py-2 text-right tabular-nums text-slate-700">{m(monnaie.format(l.montant))}</td>
-                  <td className="px-2 py-2 text-right tabular-nums text-slate-700">{m(monnaie.format(l.reste))}</td>
+                  {!sansMontants && <td className="px-2 py-2 text-right tabular-nums text-slate-700">{m(monnaie.format(l.montant))}</td>}
+                  {!sansMontants && <td className="px-2 py-2 text-right tabular-nums text-slate-700">{m(monnaie.format(l.reste))}</td>}
                 </tr>
               );
             })}
@@ -249,8 +274,8 @@ export function RepartitionDestinations({
                   {total.verifies}/{total.colis}
                 </td>
               )}
-              <td className="px-2 py-2 text-right tabular-nums">{m(monnaie.format(total.montant))}</td>
-              <td className="px-2 py-2 text-right tabular-nums">{m(monnaie.format(total.reste))}</td>
+              {!sansMontants && <td className="px-2 py-2 text-right tabular-nums">{m(monnaie.format(total.montant))}</td>}
+              {!sansMontants && <td className="px-2 py-2 text-right tabular-nums">{m(monnaie.format(total.reste))}</td>}
             </tr>
           </tfoot>
         </table>

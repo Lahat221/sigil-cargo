@@ -3,18 +3,20 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getUtilisateurAutorise } from "@/lib/auth/profil";
 import { BRAND } from "@/lib/brand";
-import { PIPELINE, STATUT_LABELS } from "@/lib/commandes/statuts";
+import { PIPELINE, STATUT_LABELS, destinationEstParis } from "@/lib/commandes/statuts";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { BarChart } from "@/components/dashboard/BarChart";
 import { CorrectionRapide } from "@/components/commandes/CorrectionRapide";
 import { BoutonSaisie } from "@/components/commandes/BoutonSaisie";
 import { FiltresSaisie } from "@/components/commandes/FiltresSaisie";
+import { ActualisationAuto } from "@/components/commandes/ActualisationAuto";
+import { RepartitionDestinations } from "@/components/dashboard/RepartitionDestinations";
+import { DESTINATION_NON_PRECISEE, repartirParDestination } from "@/lib/commandes/repartition";
 import {
   analyserTelephone,
   doublonsClients,
   doublonsColis,
   manquesDuColis,
-  repartitionParVille,
   verificationEnRetard,
   type ClientSaisie,
   type ColisSaisie,
@@ -76,6 +78,12 @@ function Section({
       {children}
     </section>
   );
+}
+
+/** Même regroupement que la répartition : « paris » et « Paris » ensemble, vide = « Non précisée ». */
+function cleDestination(destination: string | null): string {
+  const brut = destination?.trim();
+  return !brut ? DESTINATION_NON_PRECISEE : destinationEstParis(brut) ? "Paris" : brut;
 }
 
 function LienKpi({ href, children }: { href: string; children: React.ReactNode }) {
@@ -217,8 +225,17 @@ export default async function SuiviSaisiePage({
   const enRetard = actifs.filter((c) => verificationEnRetard(c, maintenant));
 
   // ── Répartitions ──
-  const villes = repartitionParVille(actifs, (c) => incompletsParId.has(c.id));
-  const plusGrosseVille = Math.max(...villes.map((v) => v.colis), 1);
+  const repartition = repartirParDestination(
+    actifs.map((c) => ({
+      destination: c.destination,
+      poids_kg: c.poids_kg,
+      nombre_paquets: c.nombre_paquets,
+      client_id: c.client_id,
+      contenu_verifie: c.contenu_verifie,
+      montant_total: 0, // jamais de montant sur cette page
+      paiements: null,
+    }))
+  );
   const parStatut = PIPELINE.map((statut) => ({
     statut,
     nombre: actifs.filter((c) => c.statut === statut).length,
@@ -253,7 +270,7 @@ export default async function SuiviSaisiePage({
   };
 
   const detail = searchParams.ville
-    ? { titre: `Colis pour ${searchParams.ville}`, colis: actifs.filter((c) => ((c.destination ?? "").trim() || "Non renseignée") === searchParams.ville) }
+    ? { titre: `Colis pour ${searchParams.ville}`, colis: actifs.filter((c) => cleDestination(c.destination) === searchParams.ville) }
     : searchParams.etape
       ? { titre: `Colis : ${STATUT_LABELS[searchParams.etape as StatutCommande] ?? searchParams.etape}`, colis: actifs.filter((c) => c.statut === searchParams.etape) }
       : searchParams.tous === "1"
@@ -269,6 +286,7 @@ export default async function SuiviSaisiePage({
         </p>
       </div>
 
+      <div className="mb-1 flex justify-end"><ActualisationAuto /></div>
       <FiltresSaisie projets={projets ?? []} projet={searchParams.projet === "tous" ? "tous" : projetChoisi} depuis={searchParams.depuis ?? ""} />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -556,46 +574,17 @@ export default async function SuiviSaisiePage({
         )}
       </Section>
 
-      {/* ── Colis par ville ── */}
-      <Section id="villes" titre="Colis par ville" sousTitre="Nombre de colis, poids et colis encore à compléter pour chaque destination.">
-        {villes.length === 0 ? (
-          <p className="text-sm text-slate-500">Aucun colis.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
-                  <th className="py-2 pr-3 font-medium">Ville</th>
-                  <th className="py-2 pr-3 font-medium">Colis</th>
-                  <th className="py-2 pr-3 font-medium">Poids</th>
-                  <th className="py-2 font-medium">À compléter</th>
-                </tr>
-              </thead>
-              <tbody>
-                {villes.map((v) => (
-                  <tr key={v.ville} className="border-b border-slate-100">
-                    <td className="py-2 pr-3 font-medium">
-                      <Link href={`${lienFiltre({ ville: v.ville })}#detail`} className="text-navy hover:underline" title="Voir les colis de cette ville">
-                        {v.ville}
-                      </Link>
-                    </td>
-                    <td className="py-2 pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 text-right tabular-nums">{v.colis}</span>
-                        <div className="h-2 w-24 rounded-full bg-slate-100 sm:w-40">
-                          <div className="h-2 rounded-full bg-navy" style={{ width: `${(v.colis / plusGrosseVille) * 100}%` }} />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-2 pr-3 tabular-nums text-slate-700">{poidsFormatter.format(v.poidsKg)} kg</td>
-                    <td className={`py-2 tabular-nums ${v.aCompleter > 0 ? "font-semibold text-amber-700" : "text-slate-400"}`}>{v.aCompleter}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+      {/* ── Répartition par destination (comme le tableau de bord principal, sans montants) ── */}
+      <div id="villes" className="mb-6 scroll-mt-4">
+        <RepartitionDestinations
+          lignes={repartition.lignes}
+          total={repartition.total}
+          sansMontants
+          titre="Répartition par destination"
+          sousTitre={`${nomProjetChoisi ?? "Tous les frets"} — mise à jour en direct. Cliquez sur une ville pour voir ses colis.`}
+          lienDestination={(ville) => `${lienFiltre({ ville })}#detail`}
+        />
+      </div>
 
       {/* ── Qualité de saisie par agent ── */}
       {auteurDispo ? (
