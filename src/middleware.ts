@@ -49,7 +49,7 @@ export async function middleware(request: NextRequest) {
     const autorise = slug === null || profile.modules_autorises.includes(slug);
     if (!autorise) {
       const url = request.nextUrl.clone();
-      url.pathname = `/${profile.modules_autorises[0] ?? "commandes"}`;
+      url.pathname = `/${profile.modules_autorises.find((m) => m !== "montants") ?? "commandes"}`;
       url.search = "";
       return NextResponse.redirect(url);
     }

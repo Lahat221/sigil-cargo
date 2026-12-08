@@ -12,5 +12,7 @@ export const MODULES_DISPONIBLES: { slug: string; label: string }[] = [
   { slug: "publicites", label: "Publicités" },
   { slug: "charges-depenses", label: "Charges & Dépenses" },
   { slug: "gestion-douaniere", label: "Gestion Douanière" },
+  // Pas une page : ce droit donne accès aux chiffres financiers (CA, dépenses, bénéfice, prix) du tableau de bord.
+  { slug: "montants", label: "Voir les montants (chiffres financiers)" },
   { slug: "parametres", label: "Paramètres" },
 ];

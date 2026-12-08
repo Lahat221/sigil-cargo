@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { getProfilCourant } from "@/lib/auth/profil";
 import { StatutBadge, STATUT_LABELS } from "@/components/commandes/StatutBadge";
 import { DashboardFiltres } from "@/components/dashboard/DashboardFiltres";
 import { BarChart } from "@/components/dashboard/BarChart";
@@ -89,6 +90,12 @@ export default async function TableauDeBordPage({
 }) {
   const supabase = createClient();
 
+  // Les chiffres financiers (CA, dépenses, bénéfice, prix, montants des colis) ne sont chargés QUE pour
+  // un admin ou un utilisateur qui a le droit « montants ». Les autres voient volumes et répartition,
+  // sans qu'aucun montant ne quitte le serveur (pas seulement masqué à l'écran).
+  const profil = await getProfilCourant();
+  const voirMontants = profil?.role === "admin" || (profil?.modules ?? []).includes("montants");
+
   const { data: projets } = await supabase
     .from("projets")
     .select("id, nom, date_depart, created_at, statut")
@@ -103,7 +110,7 @@ export default async function TableauDeBordPage({
   let query = supabase
     .from("commandes")
     .select(
-      "id, numero, statut, poids_kg, montant_total, created_at, clients(nom), projets(nom), produits(nom), destination, nombre_paquets, client_id, contenu_verifie, paiements(montant_base)"
+      `id, numero, statut, poids_kg, ${voirMontants ? "montant_total, " : ""}created_at, clients(nom), projets(nom), produits(nom), destination, nombre_paquets, client_id, contenu_verifie${voirMontants ? ", paiements(montant_base)" : ""}`
     )
     .order("created_at", { ascending: false });
 
@@ -111,7 +118,27 @@ export default async function TableauDeBordPage({
   if (debut) query = query.gte("created_at", debut);
   if (fin) query = query.lte("created_at", fin);
 
-  const { data: commandes } = await query;
+  const { data: commandesBrutes } = await query;
+  type LigneDashboard = {
+    id: string;
+    numero: number;
+    statut: StatutCommande;
+    poids_kg: number | null;
+    montant_total: number;
+    created_at: string;
+    clients: { nom: string } | null;
+    projets: { nom: string } | null;
+    produits: { nom: string } | null;
+    destination: string | null;
+    nombre_paquets: number | null;
+    client_id: string | null;
+    contenu_verifie: boolean | null;
+    paiements: { montant_base: number }[];
+  };
+  // Sans le droit « montants », les montants valent 0 : rien de financier ne circule plus dans la page.
+  const commandes: LigneDashboard[] = ((commandesBrutes ?? []) as unknown as Partial<LigneDashboard>[]).map(
+    (c) => ({ ...(c as LigneDashboard), montant_total: c.montant_total ?? 0, paiements: c.paiements ?? [] })
+  );
   const { count: nombreClients } = await supabase
     .from("clients")
     .select("id", { count: "exact", head: true });
@@ -123,14 +150,17 @@ export default async function TableauDeBordPage({
 
   const alertesDouane = await compterAlertesDouane(supabase);
 
-  let chargesQuery = supabase.from("charges").select("montant, date_charge");
-  if (searchParams.projet) chargesQuery = chargesQuery.eq("projet_id", searchParams.projet);
-  if (debut) chargesQuery = chargesQuery.gte("date_charge", debut.slice(0, 10));
-  if (fin) chargesQuery = chargesQuery.lte("date_charge", fin.slice(0, 10));
-  const { data: charges } = await chargesQuery;
-  const totalDepenses = (charges ?? []).reduce((sum, c) => sum + c.montant, 0);
+  let charges: { montant: number; date_charge: string }[] = [];
+  if (voirMontants) {
+    let chargesQuery = supabase.from("charges").select("montant, date_charge");
+    if (searchParams.projet) chargesQuery = chargesQuery.eq("projet_id", searchParams.projet);
+    if (debut) chargesQuery = chargesQuery.gte("date_charge", debut.slice(0, 10));
+    if (fin) chargesQuery = chargesQuery.lte("date_charge", fin.slice(0, 10));
+    charges = (await chargesQuery).data ?? [];
+  }
+  const totalDepenses = charges.reduce((sum, c) => sum + c.montant, 0);
 
-  const toutes = commandes ?? [];
+  const toutes = commandes;
   const actives = toutes.filter((c) => c.statut !== "annulee");
 
   const chiffreAffaires = actives.reduce((sum, c) => sum + c.montant_total, 0);
@@ -177,6 +207,15 @@ export default async function TableauDeBordPage({
     const cle = c.created_at.slice(0, 10);
     caParJourMap.set(cle, (caParJourMap.get(cle) ?? 0) + c.montant_total);
   }
+  const colisParJourMap = new Map<string, number>();
+  for (const c of actives) {
+    const cle = c.created_at.slice(0, 10);
+    colisParJourMap.set(cle, (colisParJourMap.get(cle) ?? 0) + 1);
+  }
+  const colisParJour = jours.map((j) => ({
+    label: jourLabelFormatter.format(j),
+    value: colisParJourMap.get(j.toISOString().slice(0, 10)) ?? 0,
+  }));
   const caParJour = jours.map((j) => {
     const cle = j.toISOString().slice(0, 10);
     return {
@@ -200,15 +239,21 @@ export default async function TableauDeBordPage({
   // Analyse de l'activité : la sélection filtrée (période / départ), et
   // l'évolution sur TOUS les départs pour voir la tendance.
   const seuilPetitColis = reglesPrix(await chargerParametresSite(supabase)).seuilPetitColisKg;
-  const { data: toutesCommandes } = await supabase
+  const { data: toutesBrutes } = await supabase
     .from("commandes")
-    .select("projet_id, poids_kg, montant_total, client_id")
+    .select(`projet_id, poids_kg, client_id${voirMontants ? ", montant_total" : ""}`)
     .neq("statut", "annulee");
+  const toutesCommandes = ((toutesBrutes ?? []) as unknown as {
+    projet_id: string;
+    poids_kg: number | null;
+    client_id: string | null;
+    montant_total?: number;
+  }[]).map((c) => ({ ...c, montant_total: c.montant_total ?? 0 }));
   const analyse = analyserActivite(
     actives as unknown as { poids_kg: number | null; montant_total: number; client_id: string | null }[],
     seuilPetitColis
   );
-  const departsEvolution = evolutionParDepart(toutesCommandes ?? [], projets ?? [], seuilPetitColis);
+  const departsEvolution = evolutionParDepart(toutesCommandes, projets ?? [], seuilPetitColis);
 
   const recentes = toutes.slice(0, 8);
 
@@ -281,6 +326,7 @@ export default async function TableauDeBordPage({
         />
       </div>
 
+      {voirMontants && (
       <MontantsSensibles
         cartes={[
           {
@@ -352,11 +398,13 @@ export default async function TableauDeBordPage({
           },
         ]}
       />
+      )}
 
       <div className="mb-8">
         <RepartitionDestinations
           lignes={repartition.lignes}
           total={repartition.total}
+          sansMontants={!voirMontants}
           sousTitre="Selon le départ et la période choisis ci-dessus — pour décider de l'aéroport de dédouanement (Paris, Lyon ou Marseille)."
         />
       </div>
@@ -367,21 +415,22 @@ export default async function TableauDeBordPage({
           tranches={analyse.tranches}
           departs={departsEvolution}
           seuilKg={seuilPetitColis}
+          sansMontants={!voirMontants}
         />
       </div>
 
       <div className="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200/70 bg-white shadow-sm p-5">
           <h2 className="mb-1 text-sm font-medium text-slate-700">
-            Chiffre d&apos;affaires par jour
+            {voirMontants ? "Chiffre d'affaires par jour" : "Colis enregistrés par jour"}
           </h2>
           <p className="mb-4 text-xs text-slate-400">
             {debut ? "Période sélectionnée" : "14 derniers jours"}
           </p>
           <BarChart
-            data={caParJour}
+            data={voirMontants ? caParJour : colisParJour}
             color="#D3A238"
-            formatValue={(v) => montantFormatter.format(v)}
+            formatValue={(v) => (voirMontants ? montantFormatter.format(v) : `${v} colis`)}
           />
         </div>
         <div className="rounded-xl border border-slate-200/70 bg-white shadow-sm p-5">
@@ -460,9 +509,11 @@ export default async function TableauDeBordPage({
               </div>
               <div className="flex shrink-0 items-center gap-3">
                 <StatutBadge statut={c.statut} />
-                <span className="font-medium text-slate-900">
-                  {montantFormatter.format(c.montant_total)}
-                </span>
+                {voirMontants && (
+                  <span className="font-medium text-slate-900">
+                    {montantFormatter.format(c.montant_total)}
+                  </span>
+                )}
               </div>
             </Link>
           ))}

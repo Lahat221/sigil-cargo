@@ -46,12 +46,15 @@ export function AnalyseActivite({
   tranches,
   departs,
   seuilKg,
+  sansMontants = false,
 }: {
   resume: ResumeActivite;
   tranches: Tranche[];
   /** Du plus ancien au plus récent. */
   departs: LigneDepart[];
   seuilKg: number;
+  /** Aucun prix ni chiffre d'affaires (personnes sans accès aux finances) : rien de financier n'est affiché. */
+  sansMontants?: boolean;
 }) {
   const [montantsVisibles, setMontantsVisibles] = useState(false);
   const m = (v: number | null) => (v === null ? "—" : montantsVisibles ? monnaie.format(v) : MASQUE);
@@ -119,6 +122,7 @@ export function AnalyseActivite({
           <h2 className="text-sm font-medium text-slate-700">Analyse de l&apos;activité</h2>
           <p className="text-xs text-slate-500">Pour comprendre le fret et ajuster les prix.</p>
         </div>
+        {!sansMontants && (
         <button
           type="button"
           onClick={() => setMontantsVisibles((v) => !v)}
@@ -127,6 +131,7 @@ export function AnalyseActivite({
           {montantsVisibles ? <IconEyeOff size={13} /> : <IconEye size={13} />}
           {montantsVisibles ? "Masquer les montants" : "Afficher les montants"}
         </button>
+        )}
       </div>
 
       {lectures.length > 0 && (
@@ -159,11 +164,13 @@ export function AnalyseActivite({
           valeur={resume.poidsMoyenKg !== null ? `${nombre.format(resume.poidsMoyenKg)} kg` : "—"}
           detail={`${resume.clients} clients`}
         />
-        <Carte
-          libelle="Prix moyen / kg"
-          valeur={m(resume.prixMoyenKg)}
-          detail={montantsVisibles ? `Panier moyen ${m(resume.panierMoyen)}` : "Montants masqués"}
-        />
+        {!sansMontants && (
+          <Carte
+            libelle="Prix moyen / kg"
+            valeur={m(resume.prixMoyenKg)}
+            detail={montantsVisibles ? `Panier moyen ${m(resume.panierMoyen)}` : "Montants masqués"}
+          />
+        )}
       </div>
 
       {/* Tranches de poids */}
@@ -179,10 +186,12 @@ export function AnalyseActivite({
             </div>
             <Barre libelle="des colis" valeur={t.partColis} couleur="bg-slate-400" />
             <Barre libelle="du poids" valeur={t.partKg} couleur="bg-navy" />
-            <p className="mt-1.5 text-xs text-slate-500">
-              Prix moyen {m(t.prixMoyenKg)}
-              {montantsVisibles && t.prixMoyenKg !== null ? "/kg" : ""} · Chiffre d&apos;affaires {m(t.montant)}
-            </p>
+            {!sansMontants && (
+              <p className="mt-1.5 text-xs text-slate-500">
+                Prix moyen {m(t.prixMoyenKg)}
+                {montantsVisibles && t.prixMoyenKg !== null ? "/kg" : ""} · Chiffre d&apos;affaires {m(t.montant)}
+              </p>
+            )}
           </div>
         ))}
         {resume.colisSansPoids > 0 && (
@@ -228,11 +237,13 @@ export function AnalyseActivite({
                       valeur={`${d.clients}${d.nouveauxClients > 0 ? ` (${d.nouveauxClients} nouv.)` : ""}`}
                     />
                     <Ligne libelle="Petits colis" valeur={`${pct.format(d.partPetitsKg)} du poids`} />
-                    <Ligne
-                      libelle="Prix moyen/kg"
-                      valeur={m(d.prixMoyenKg)}
-                      extra={montantsVisibles && vPrix ? <span className={vPrix.classe}>{vPrix.texte}</span> : null}
-                    />
+                    {!sansMontants && (
+                      <Ligne
+                        libelle="Prix moyen/kg"
+                        valeur={m(d.prixMoyenKg)}
+                        extra={montantsVisibles && vPrix ? <span className={vPrix.classe}>{vPrix.texte}</span> : null}
+                      />
+                    )}
                   </dl>
                   {d.enCours && <p className="mt-1.5 text-xs text-slate-500">Départ encore ouvert : les totaux vont augmenter.</p>}
                   {vKg && <p className={`mt-1.5 text-xs ${vKg.classe}`}>Poids vs départ précédent : {vKg.texte}</p>}
