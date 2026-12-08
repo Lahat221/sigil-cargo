@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getUtilisateurAutorise } from "@/lib/auth/profil";
+import { paysParCode } from "@/lib/telephone/pays";
 
 type Resultat = { error: string } | { success: true };
 
@@ -54,5 +55,86 @@ export async function corrigerTelephoneClient(clientId: string, telephone: strin
 
   revalidatePath("/suivi-saisie");
   revalidatePath("/clients");
+  return { success: true };
+}
+
+export async function corrigerPaysClient(clientId: string, indicatif: string): Promise<Resultat> {
+  if (!(await getUtilisateurAutorise(...MODULES))) return { error: "Accès refusé." };
+  if (!paysParCode(indicatif)) return { error: "Pays inconnu." };
+
+  const supabase = createClient();
+  const { error } = await supabase.from("clients").update({ telephone_pays: indicatif }).eq("id", clientId);
+  if (error) return { error: error.message };
+
+  revalidatePath("/suivi-saisie");
+  return { success: true };
+}
+
+/** Note le résultat d'un essai : le client a WhatsApp (« oui »), n'en a pas (« non »), ou on ne sait plus (null). */
+export async function marquerWhatsApp(clientId: string, valeur: "oui" | "non" | null): Promise<Resultat> {
+  if (!(await getUtilisateurAutorise(...MODULES))) return { error: "Accès refusé." };
+
+  const supabase = createClient();
+  const { error } = await supabase
+    .from("clients")
+    .update({ whatsapp_statut: valeur } as never)
+    .eq("id", clientId);
+  if (error) {
+    return {
+      error: error.message.includes("whatsapp_statut")
+        ? "Colonne absente : exécutez d'abord migration_suivi_saisie.sql dans Supabase."
+        : error.message,
+    };
+  }
+
+  revalidatePath("/suivi-saisie");
+  return { success: true };
+}
+
+/**
+ * Fusionne deux fiches client : tous les colis (et les destinataires de campagnes, messages
+ * WhatsApp) de la fiche en trop passent sur la fiche conservée, qui récupère l'adresse si elle
+ * n'en avait pas ; la fiche en trop est ensuite supprimée. Les colis ne sont JAMAIS supprimés.
+ */
+export async function fusionnerClients(garderId: string, supprimerId: string): Promise<Resultat> {
+  if (!(await getUtilisateurAutorise(...MODULES))) return { error: "Accès refusé." };
+  if (garderId === supprimerId) return { error: "Choisissez deux fiches différentes." };
+
+  const supabase = createClient();
+  const { data: fiches } = await supabase
+    .from("clients")
+    .select("id, telephone, adresse")
+    .in("id", [garderId, supprimerId]);
+  const garder = fiches?.find((f) => f.id === garderId);
+  const doublon = fiches?.find((f) => f.id === supprimerId);
+  if (!garder || !doublon) return { error: "Une des deux fiches n'existe plus." };
+
+  const { error: erreurColis } = await supabase.from("commandes").update({ client_id: garderId }).eq("client_id", supprimerId);
+  if (erreurColis) return { error: "Colis non déplacés : " + erreurColis.message };
+
+  // Tables liées facultatives (absentes chez certaines entreprises) : on ignore leur absence.
+  await supabase.from("campagnes_whatsapp_destinataires").update({ client_id: garderId }).eq("client_id", supprimerId);
+  await supabase.from("whatsapp_messages").update({ client_id: garderId }).eq("client_id", supprimerId);
+
+  const complements: { adresse?: string; telephone?: string } = {};
+  if (!(garder.adresse ?? "").trim() && (doublon.adresse ?? "").trim()) complements.adresse = doublon.adresse!;
+  if (!(garder.telephone ?? "").trim() && (doublon.telephone ?? "").trim()) complements.telephone = doublon.telephone!;
+  if (Object.keys(complements).length > 0) {
+    await supabase.from("clients").update(complements).eq("id", garderId);
+  }
+
+  const { error: erreurSuppression } = await supabase.from("clients").delete().eq("id", supprimerId);
+  if (erreurSuppression) {
+    return {
+      error:
+        erreurSuppression.code === "23503"
+          ? "Des éléments restent liés à la fiche en trop : ouvrez-la pour vérifier avant de la supprimer."
+          : erreurSuppression.message,
+    };
+  }
+
+  revalidatePath("/suivi-saisie");
+  revalidatePath("/clients");
+  revalidatePath("/commandes");
   return { success: true };
 }

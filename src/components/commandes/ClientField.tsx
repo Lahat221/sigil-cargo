@@ -5,6 +5,8 @@ import {
   searchClients,
   type ClientMatch,
 } from "@/app/(dashboard)/commandes/nouvelle/actions";
+import { INDICATIFS } from "@/lib/telephone/pays";
+import { IndiceTelephone } from "@/components/clients/IndiceTelephone";
 
 export type ClientSelection =
   | { clientId: string; nouveauClient: null }
@@ -19,18 +21,6 @@ export type ClientSelection =
     }
   | { clientId: null; nouveauClient: null };
 
-const INDICATIFS = [
-  { code: "+33", label: "🇫🇷 +33" },
-  { code: "+221", label: "🇸🇳 +221" },
-  { code: "+223", label: "🇲🇱 +223" },
-  { code: "+225", label: "🇨🇮 +225" },
-  { code: "+224", label: "🇬🇳 +224" },
-  { code: "+226", label: "🇧🇫 +226" },
-  { code: "+227", label: "🇳🇪 +227" },
-  { code: "+228", label: "🇹🇬 +228" },
-  { code: "+229", label: "🇧🇯 +229" },
-  { code: "+230", label: "🇲🇺 +230" },
-];
 
 export function ClientField({
   onChange,
@@ -149,7 +139,7 @@ export function ClientField({
               className="w-24 rounded-md border border-slate-300 px-1.5 py-2 text-sm focus:border-navy focus:ring-1 focus:ring-navy/20 focus:outline-none"
             >
               {INDICATIFS.map((i) => (
-                <option key={i.code} value={i.code}>
+                <option key={i.code} value={i.code} title={i.nom}>
                   {i.label}
                 </option>
               ))}
@@ -165,6 +155,7 @@ export function ClientField({
               className="w-full min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:ring-1 focus:ring-navy/20 focus:outline-none"
             />
           </div>
+          <IndiceTelephone telephone={newClient.telephone} pays={newClient.telephonePays} />
           <input
             type="text"
             placeholder="Adresse"

@@ -5,6 +5,7 @@ import { RefreshButton } from "@/components/layout/RefreshButton";
 import { IconLogout } from "@/components/ui/Icons";
 import { signOut } from "./actions";
 import { compterAlertesDouane } from "@/lib/douane/etapesDepart";
+import { compterColisACompleter } from "@/lib/saisie/badge";
 
 // Même précaution que le layout racine (voir src/app/layout.tsx) : garantit
 // que le Sidebar (qui affiche BRAND.nom) est réévalué à chaque requête.
@@ -35,13 +36,16 @@ export default async function DashboardLayout({
   // Pastille « à traiter » du module douane — seulement si l'utilisateur y a accès.
   const accesDouane = modulesAutorises === null || modulesAutorises.includes("gestion-douaniere");
   const alertesDouane = user && accesDouane ? await compterAlertesDouane(supabase) : null;
+  // Pastille « colis à compléter » — seulement si l'utilisateur a le module de suivi de saisie.
+  const accesSaisie = modulesAutorises === null || modulesAutorises.includes("suivi-saisie");
+  const colisACompleter = user && accesSaisie ? await compterColisACompleter(supabase) : 0;
 
   return (
     <div className="flex min-h-screen bg-page-gradient">
       <div className="print:hidden">
         <Sidebar
           modulesAutorises={modulesAutorises}
-          badges={{ "gestion-douaniere": alertesDouane?.total ?? 0 }}
+          badges={{ "gestion-douaniere": alertesDouane?.total ?? 0, "suivi-saisie": colisACompleter }}
         />
       </div>
 

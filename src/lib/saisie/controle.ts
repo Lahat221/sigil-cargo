@@ -4,12 +4,16 @@
  * des personnes qui enregistrent les colis, qui n'ont pas accès aux chiffres financiers.
  */
 
+import { PAYS_PAR_INDICATIF_LONG, paysParCode, type PaysTelephone } from "@/lib/telephone/pays";
+
 export type ClientSaisie = {
   id: string;
   nom: string;
   telephone: string | null;
   telephone_pays: string | null;
   adresse: string | null;
+  /** Résultat d'un essai WhatsApp, si la colonne existe (migration_suivi_saisie.sql). */
+  whatsapp_statut?: "oui" | "non" | null;
 };
 
 export type ColisSaisie = {
@@ -27,6 +31,8 @@ export type ColisSaisie = {
   created_at: string;
   projet_id: string;
   client_id: string;
+  /** Auteur de l'enregistrement, si la colonne existe (migration_suivi_saisie.sql). */
+  created_by?: string | null;
   clients: ClientSaisie | null;
   projets: { nom: string } | null;
 };
@@ -43,47 +49,78 @@ export type AnalyseTelephone = {
   complet: string;
   /** Explication courte, en français. */
   raison: string;
+  /** Pays qui semble correct quand celui qui est enregistré ne convient pas. */
+  paysSuggere?: { code: string; nom: string };
 };
 
 function chiffres(texte: string | null | undefined): string {
   return (texte ?? "").replace(/\D/g, "");
 }
 
+/** Numéro national d'un pays : sans zéro initial, et sans l'indicatif s'il a été tapé dans le numéro. */
+function nationalPour(pays: PaysTelephone, brut: string): string {
+  const sansZero = (n: string) => (pays.zeroInitial && n.startsWith("0") ? n.slice(1) : n);
+  const indicatif = pays.code.slice(1);
+  const candidats = [brut];
+  if (brut.startsWith(indicatif)) candidats.push(brut.slice(indicatif.length));
+  for (const candidat of candidats) {
+    const national = sansZero(candidat);
+    if (pays.longueurs.includes(national.length)) return national;
+  }
+  return sansZero(brut);
+}
+
+function evaluerPour(pays: PaysTelephone, brut: string): AnalyseTelephone {
+  const national = nationalPour(pays, brut);
+  const complet = pays.code.slice(1) + national;
+  const base = { national };
+  if (!pays.longueurs.includes(national.length)) {
+    const attendu = pays.longueurs.length === 1 ? `${pays.longueurs[0]} chiffres` : `${pays.longueurs[0]} à ${pays.longueurs[pays.longueurs.length - 1]} chiffres`;
+    return { ...base, statut: "invalide", complet: "", raison: `${pays.nom} : ${attendu} attendus, ici ${national.length}` };
+  }
+  if (pays.special?.(national)) return { ...base, statut: "invalide", complet: "", raison: `Numéro spécial (${pays.nom}) : pas de WhatsApp` };
+  if (pays.mobile(national)) return { ...base, statut: "ok", complet, raison: "Numéro mobile valide" };
+  if (pays.fixe?.(national) || pays.autreEstFixe) {
+    return { ...base, statut: "fixe", complet, raison: `Ligne fixe (${pays.nom}) : WhatsApp peu probable` };
+  }
+  return { ...base, statut: "invalide", complet: "", raison: `Préfixe ${national.slice(0, 2)} inconnu pour ${pays.nom}` };
+}
+
+/** Un autre pays convient-il mieux ? Seulement si l'indicatif de ce pays est tapé au début du numéro. */
+function paysPlusProbable(brut: string, actuel: PaysTelephone | null): { code: string; nom: string } | undefined {
+  for (const p of PAYS_PAR_INDICATIF_LONG) {
+    if (p.code === actuel?.code || !brut.startsWith(p.code.slice(1))) continue;
+    if (evaluerPour(p, brut).statut === "ok") return { code: p.code, nom: p.nom };
+  }
+  return undefined;
+}
+
 /**
  * Un numéro peut-il avoir WhatsApp ? Impossible de le savoir pour de bon sans l'API officielle de
- * WhatsApp : on détecte donc ce qui est SÛR (numéro absent, trop court/long, préfixe inexistant) et
- * ce qui est PROBABLE (ligne fixe : WhatsApp n'est pas lié à un fixe en pratique).
+ * WhatsApp : on détecte donc ce qui est SÛR (numéro absent, longueur ou préfixe impossibles pour le
+ * pays) et ce qui est PROBABLE (ligne fixe). Quand le pays enregistré ne convient pas, on propose
+ * celui qui convient (par exemple un numéro commençant par 221 enregistré avec +33).
  */
 export function analyserTelephone(telephone: string | null | undefined, pays: string | null | undefined): AnalyseTelephone {
-  const brut = chiffres(telephone);
+  let brut = chiffres(telephone);
   if (!brut) return { statut: "absent", national: "", complet: "", raison: "Aucun numéro enregistré" };
+  if (brut.startsWith("00")) brut = brut.slice(2);
 
-  const indicatif = chiffres(pays) || "33";
-  let national = brut.startsWith("00") ? brut.slice(2) : brut;
-  if (national.startsWith(indicatif) && national.length - indicatif.length >= 8) {
-    national = national.slice(indicatif.length);
+  const actuel = paysParCode(pays) ?? (chiffres(pays) ? null : paysParCode("+33"));
+  if (!actuel) {
+    // Pays hors liste : seule la longueur peut être vérifiée.
+    const indicatif = chiffres(pays);
+    const national = brut.startsWith(indicatif) && brut.length - indicatif.length >= 7 ? brut.slice(indicatif.length) : brut;
+    if (national.length < 7 || national.length > 14) {
+      return { statut: "invalide", national, complet: "", raison: `Longueur inhabituelle (${national.length} chiffres)` };
+    }
+    return { statut: "ok", national, complet: indicatif + national, raison: "Numéro de forme valide (pays non contrôlé)" };
   }
-  if (indicatif === "33" && national.startsWith("0")) national = national.slice(1);
 
-  const invalide = (raison: string): AnalyseTelephone => ({ statut: "invalide", national, complet: "", raison });
-  const fixe = (raison: string): AnalyseTelephone => ({ statut: "fixe", national, complet: indicatif + national, raison });
-  const ok: AnalyseTelephone = { statut: "ok", national, complet: indicatif + national, raison: "Numéro mobile valide" };
-
-  if (indicatif === "221") {
-    if (national.length !== 9) return invalide(`Un numéro sénégalais a 9 chiffres (ici ${national.length})`);
-    if (/^(70|75|76|77|78)/.test(national)) return ok;
-    if (/^(30|33)/.test(national)) return fixe("Ligne fixe sénégalaise : pas de WhatsApp en général");
-    return invalide(`Préfixe ${national.slice(0, 2)} inconnu au Sénégal`);
-  }
-  if (indicatif === "33") {
-    if (national.length !== 9) return invalide(`Un numéro français a 9 chiffres après le 0 (ici ${national.length})`);
-    if (/^[67]/.test(national)) return ok;
-    if (/^[1-5]/.test(national)) return fixe("Ligne fixe française : pas de WhatsApp en général");
-    if (/^9/.test(national)) return fixe("Numéro de box internet : WhatsApp peu probable");
-    return invalide("Numéro spécial (08…) : pas de WhatsApp");
-  }
-  if (national.length < 7 || national.length > 14) return invalide(`Longueur inhabituelle (${national.length} chiffres)`);
-  return ok;
+  const analyse = evaluerPour(actuel, brut);
+  if (analyse.statut === "ok") return analyse;
+  const suggere = paysPlusProbable(brut, actuel);
+  return suggere ? { ...analyse, paysSuggere: suggere } : analyse;
 }
 
 /** Clé de comparaison de deux numéros : les 9 derniers chiffres du numéro national. */

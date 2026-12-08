@@ -66,6 +66,8 @@ export interface Database {
           telephone: string | null;
           telephone_pays: string | null;
           adresse: string | null;
+          // Résultat d'un essai WhatsApp (migration_suivi_saisie.sql) : colonne facultative.
+          whatsapp_statut?: "oui" | "non" | null;
           created_at: string;
           updated_at: string;
         };
@@ -252,6 +254,8 @@ export interface Database {
           prix_alimentaire_par_kg: number | null;
           nombre_paquets: number;
           montant_total: number;
+          // Auteur de l'enregistrement (migration_suivi_saisie.sql) : colonne facultative.
+          created_by?: string | null;
           statut: StatutCommande;
           paye: boolean;
           adresse_livraison: string | null;
