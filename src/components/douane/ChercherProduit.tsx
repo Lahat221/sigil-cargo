@@ -35,7 +35,7 @@ export function ChercherProduit({
       }
       onSuggestion(r.suggestion.nom);
       setInfo({
-        texte: `${r.suggestion.explication}${r.suggestion.source === "web" ? "" : " (sans recherche internet)"}`,
+        texte: `${r.suggestion.explication}${r.suggestion.source === "modele" ? " (sans recherche internet)" : r.suggestion.source === "google" ? " (recherche Google)" : ""}`,
         incertain: !r.suggestion.certain,
       });
     });
