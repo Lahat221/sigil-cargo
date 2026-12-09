@@ -197,7 +197,7 @@ function ChangementLigne({ libelle, avant, apres }: { libelle: string; avant: st
 }
 
 /** Explique, en clair, ce que « Relancer » vient de changer sur la ligne et pourquoi. */
-function ExplicationRelanceCarte({ explication: e, onFermer }: { explication: ExplicationRelance; onFermer: () => void }) {
+export function ExplicationRelanceCarte({ explication: e, onFermer }: { explication: ExplicationRelance; onFermer: () => void }) {
   const pct = Math.round(e.confiance * 100);
   return (
     <div className="mb-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">

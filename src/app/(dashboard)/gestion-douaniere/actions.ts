@@ -9,6 +9,7 @@ import { genererDeclarationBuffer } from "@/lib/douane/declarationXlsx";
 import { apprendreDeCorrection, propagerCorrection, trouverLignesSimilaires } from "@/lib/douane/apprentissage";
 import { CONFIANCE_CORRIGEE, recalculerStatutExtraction } from "@/lib/douane/confiance";
 import { confidenceThreshold } from "@/lib/douane/openai";
+import { cleSonore } from "@/lib/douane/phonetique";
 import type { HsCodeSource, HsStatus } from "@/types/database.types";
 
 type ColisMinimal = {
@@ -746,4 +747,87 @@ export async function relancerHsCode(produitId: string): Promise<ResultatReclass
   if (!produit) return { error: "Produit introuvable." };
 
   return reclasserProduit(supabase, produitId, produit.description_produit.trim(), produit);
+}
+
+/** Anomalie « terme wolof non identifié : X » → le terme X, sinon null. */
+function termeDeLAnomalie(anomalie: string): string | null {
+  const m = anomalie.match(/^terme wolof non identifi[ée]e?\s*:\s*(.+)$/i);
+  return m ? m[1].trim() : null;
+}
+
+/**
+ * Corrige UNE anomalie « terme wolof non identifié » sans relancer l'analyse du colis : retrouve la
+ * ligne produit qui porte ce terme, la renomme avec le produit indiqué par l'agent (donc reclassée :
+ * description douane, code HS, confiance — et le terme est mémorisé comme synonyme dans le
+ * référentiel), puis retire l'anomalie de la liste. Les autres lignes du colis ne bougent pas.
+ */
+export async function corrigerAnomalieTerme(
+  commandeId: string,
+  terme: string,
+  nouveauNom: string
+): Promise<{ error: string } | { success: true; relance?: ExplicationRelance; avertissement?: string }> {
+  const nom = nouveauNom.trim();
+  if (!nom) return { error: "Indique ce que désigne ce terme (ex. « bouye en poudre »)." };
+
+  const supabase = createClient();
+  const { data: extraction } = await supabase
+    .from("douane_extractions")
+    .select("id, anomalies")
+    .eq("commande_id", commandeId)
+    .maybeSingle();
+  if (!extraction) return { error: "Aucune extraction pour ce colis." };
+
+  const { data: lignes } = await supabase
+    .from("douane_produits")
+    .select("id, description_produit, confiance, hs_status")
+    .eq("extraction_id", extraction.id)
+    .order("ordre");
+  const produits = lignes ?? [];
+
+  const cle = cleSonore(terme);
+  // 1) la ligne dont le nom est ce terme (à la graphie près), 2) la ligne qui le contient.
+  let cible =
+    produits.find((p) => cleSonore(p.description_produit.trim()) === cle) ??
+    produits.find((p) => cleSonore(p.description_produit).includes(cle));
+  // 3) à défaut, l'unique ligne peu fiable du colis.
+  if (!cible) {
+    const douteuses = produits.filter((p) => p.hs_status === "a_verifier" || (p.confiance ?? 1) < 0.7);
+    if (douteuses.length === 1) cible = douteuses[0];
+  }
+  if (!cible) {
+    return {
+      error: `Aucune ligne du colis ne porte « ${terme} ». Utilisez « Modifier » sur la ligne concernée, ou « Ignorer » pour retirer l'alerte.`,
+    };
+  }
+
+  const resultat = await mettreAJourProduit(cible.id, { description_produit: nom });
+  if ("error" in resultat) return resultat;
+
+  const restantes = ((extraction.anomalies as string[] | null) ?? []).filter((a) => termeDeLAnomalie(a) !== terme);
+  await supabase.from("douane_extractions").update({ anomalies: restantes }).eq("id", extraction.id);
+
+  revalidatePath(`/gestion-douaniere/${commandeId}`);
+  revalidatePath("/gestion-douaniere");
+  return { success: true, relance: resultat.relance, avertissement: resultat.avertissement };
+}
+
+/** Retire une anomalie de la liste sans rien modifier d'autre (alerte jugée sans objet). */
+export async function ignorerAnomalie(
+  commandeId: string,
+  anomalie: string
+): Promise<{ error: string } | { success: true }> {
+  const supabase = createClient();
+  const { data: extraction } = await supabase
+    .from("douane_extractions")
+    .select("id, anomalies")
+    .eq("commande_id", commandeId)
+    .maybeSingle();
+  if (!extraction) return { error: "Aucune extraction pour ce colis." };
+
+  const restantes = ((extraction.anomalies as string[] | null) ?? []).filter((a) => a !== anomalie);
+  const { error } = await supabase.from("douane_extractions").update({ anomalies: restantes }).eq("id", extraction.id);
+  if (error) return { error: error.message };
+
+  revalidatePath(`/gestion-douaniere/${commandeId}`);
+  return { success: true };
 }

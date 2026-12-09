@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ExtractionTable, type ProduitLigne } from "@/components/douane/ExtractionTable";
 import { DescriptionBruteCard } from "@/components/douane/DescriptionBruteCard";
+import { AnomaliesDouane } from "@/components/douane/AnomaliesDouane";
 import { ValiderColisButton } from "@/components/douane/ValiderColisButton";
 import { ReanalyserButton } from "@/components/douane/ReanalyserButton";
 import { HistoriqueExtraction } from "@/components/douane/HistoriqueExtraction";
@@ -120,16 +121,7 @@ export default async function DetailDouanePage({ params }: { params: { id: strin
             </div>
           )}
 
-          {extraction.anomalies.length > 0 && (
-            <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              <p className="mb-1 font-medium">Anomalies détectées</p>
-              <ul className="list-inside list-disc">
-                {extraction.anomalies.map((a, i) => (
-                  <li key={i}>{a}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <AnomaliesDouane commandeId={colis.id} anomalies={extraction.anomalies} />
 
           <div className="mb-6 rounded-xl border border-slate-200/70 bg-white shadow-sm">
             <div className="border-b border-slate-100 px-4 py-3">
