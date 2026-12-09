@@ -10,6 +10,7 @@ import { apprendreDeCorrection, propagerCorrection, trouverLignesSimilaires } fr
 import { CONFIANCE_CORRIGEE, recalculerStatutExtraction } from "@/lib/douane/confiance";
 import { confidenceThreshold } from "@/lib/douane/openai";
 import { cleSonore } from "@/lib/douane/phonetique";
+import { rechercherTerme, type SuggestionTerme } from "@/lib/douane/rechercheTerme";
 import type { HsCodeSource, HsStatus } from "@/types/database.types";
 
 type ColisMinimal = {
@@ -830,4 +831,16 @@ export async function ignorerAnomalie(
 
   revalidatePath(`/gestion-douaniere/${commandeId}`);
   return { success: true };
+}
+
+/**
+ * « Chercher » : ce que désigne un terme inconnu, comme la recherche « terme + Sénégal » que fait
+ * l'agent sur Google. Ne modifie rien : le résultat pré-remplit un champ que l'agent valide.
+ */
+export async function chercherTerme(
+  terme: string
+): Promise<{ error: string } | { suggestion: SuggestionTerme }> {
+  const suggestion = await rechercherTerme(terme).catch(() => null);
+  if (!suggestion) return { error: "Recherche indisponible pour le moment. Utilisez le lien Google." };
+  return { suggestion };
 }

@@ -93,12 +93,15 @@ export async function reclassifierProduit(
       : "(aucune correspondance trouvée dans le référentiel)";
 
   const client = getOpenAIClient();
-  const response = await client.responses.parse({
+  // Produit inconnu du référentiel : comme l'agent, on cherche « nom Sénégal » sur internet avant de
+  // classer (si la recherche web n'est pas disponible, on classe avec les seules connaissances de l'IA).
+  const parametres = (avecWeb: boolean) => ({
     model: douaneModel(),
     ...douaneReasoning(),
+    ...(avecWeb ? { tools: [{ type: "web_search" as const }] } : {}),
     input: [
       {
-        role: "system",
+        role: "system" as const,
         content: `Tu es l'assistant de classification douanière d'une société de transport de colis entre le
 Sénégal et la France. On te donne le nom LOCAL d'un seul produit (corrigé à la main par un agent) et tu dois
 le classer pour préparer une déclaration douanière — une seule ligne, pas une liste.
@@ -119,15 +122,24 @@ RÈGLES :
    (pas le nom local lui-même).
 6. "explication" : 1 à 2 phrases en français, simples, pour l'agent : ce que tu as compris du produit (nature,
    matière, usage) et pourquoi cette position tarifaire et cette description. Si le nom est ambigu ou inconnu,
-   dis-le clairement et dis ce qu'il faut vérifier.`,
+   dis-le clairement et dis ce qu'il faut vérifier.
+7. Si le nom t'est inconnu ou ambigu, cherche « <nom> Sénégal » sur internet pour savoir ce que c'est avant de
+   classer ; ne devine pas.`,
       },
       {
-        role: "user",
+        role: "user" as const,
         content: `Référentiel interne pertinent :\n${referentielBlock}\n\nNom local du produit à classer :\n"""${nom}"""`,
       },
     ],
     text: { format: zodTextFormat(ReclassificationSchema, "reclassification_produit") },
   });
+
+  let response;
+  try {
+    response = await client.responses.parse(parametres(true));
+  } catch {
+    response = await client.responses.parse(parametres(false));
+  }
 
   const resultat = response.output_parsed;
   if (!resultat) return { error: "Réponse IA vide ou hors-schéma." };

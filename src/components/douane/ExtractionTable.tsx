@@ -10,6 +10,7 @@ import {
   type ResultatMiseAJourProduit,
 } from "@/app/(dashboard)/gestion-douaniere/actions";
 import { IconPencil, IconRefresh } from "@/components/ui/Icons";
+import { ChercherProduit } from "@/components/douane/ChercherProduit";
 
 export type ProduitLigne = {
   id: string;
@@ -105,6 +106,12 @@ function LigneEdition({
           onChange={(e) => setChamps({ ...champs, description_produit: e.target.value })}
           className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
         />
+        <div className="mt-1">
+          <ChercherProduit
+            terme={produit.description_produit}
+            onSuggestion={(nom) => setChamps((c) => ({ ...c, description_produit: nom }))}
+          />
+        </div>
       </td>
       <td className="px-3 py-2">
         <input

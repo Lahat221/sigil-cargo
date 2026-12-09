@@ -7,6 +7,7 @@ import {
   ignorerAnomalie,
   type ExplicationRelance,
 } from "@/app/(dashboard)/gestion-douaniere/actions";
+import { ChercherProduit } from "@/components/douane/ChercherProduit";
 import { ExplicationRelanceCarte } from "@/components/douane/ExtractionTable";
 
 function termeDe(anomalie: string): string | null {
@@ -103,6 +104,11 @@ function LigneAnomalie({
           <button type="button" onClick={() => setOuvert(false)} className="text-xs text-amber-800 hover:underline">
             Annuler
           </button>
+        </div>
+      )}
+      {terme && ouvert && (
+        <div className="mt-1">
+          <ChercherProduit terme={terme} onSuggestion={setNom} />
         </div>
       )}
       {erreur && <p className="mt-1 text-xs text-red-700">{erreur}</p>}
