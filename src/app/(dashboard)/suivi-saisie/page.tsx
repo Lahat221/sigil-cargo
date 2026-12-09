@@ -582,7 +582,9 @@ export default async function SuiviSaisiePage({
           sansMontants
           titre="Répartition par destination"
           sousTitre={`${nomProjetChoisi ?? "Tous les frets"} — mise à jour en direct. Cliquez sur une ville pour voir ses colis.`}
-          lienDestination={(ville) => `${lienFiltre({ ville })}#detail`}
+          liensDestinations={Object.fromEntries(
+            repartition.lignes.map((l) => [l.destination, `${lienFiltre({ ville: l.destination })}#detail`])
+          )}
         />
       </div>
 

@@ -30,7 +30,7 @@ export function RepartitionDestinations({
   sousTitre,
   montantsMasquesParDefaut = true,
   sansMontants = false,
-  lienDestination,
+  liensDestinations,
 }: {
   lignes: LigneRepartition[];
   total: LigneRepartition;
@@ -40,7 +40,7 @@ export function RepartitionDestinations({
   /** Aucun montant ni bouton pour les afficher (page destinée à des personnes sans accès aux finances). */
   sansMontants?: boolean;
   /** Rend le nom de la destination cliquable (ex. voir les colis de cette ville). */
-  lienDestination?: (destination: string) => string;
+  liensDestinations?: Record<string, string>;
 }) {
   const [montantsVisibles, setMontantsVisibles] = useState(!montantsMasquesParDefaut);
 
@@ -109,8 +109,8 @@ export function RepartitionDestinations({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-base font-semibold text-slate-900">
-                  {lienDestination ? (
-                    <Link href={lienDestination(l.destination)} className="text-navy hover:underline">
+                  {liensDestinations?.[l.destination] ? (
+                    <Link href={liensDestinations[l.destination]} className="text-navy hover:underline">
                       {l.destination}
                     </Link>
                   ) : (
@@ -204,8 +204,8 @@ export function RepartitionDestinations({
               return (
                 <tr key={l.destination} className={estPrincipale ? "bg-gold-1/10" : undefined}>
                   <td className="px-2 py-2 font-medium text-slate-900">
-                    {lienDestination ? (
-                      <Link href={lienDestination(l.destination)} className="text-navy hover:underline" title="Voir les colis de cette destination">
+                    {liensDestinations?.[l.destination] ? (
+                      <Link href={liensDestinations[l.destination]} className="text-navy hover:underline" title="Voir les colis de cette destination">
                         {l.destination}
                       </Link>
                     ) : (
