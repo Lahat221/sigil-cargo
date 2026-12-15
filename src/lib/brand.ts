@@ -178,7 +178,8 @@ const SIGIL_CARGO: BrandConfig = {
       {
         ville: "Lyon",
         adresse: "2 rue Jean Baptiste Croibier, 69200 Vénissieux",
-        horaires: "Du lundi au samedi, de 17h à 20h30",
+        // Horaires exceptionnels (empêchement à 17h). Habituellement : "Du lundi au samedi, de 17h à 20h30".
+        horaires: "Du lundi au samedi, exceptionnellement de 18h à 21h",
         remarque: "Livraison à domicile disponible sur Lyon : 14 €",
       },
       {
